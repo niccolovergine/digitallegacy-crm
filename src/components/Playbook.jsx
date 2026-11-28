@@ -262,8 +262,10 @@ export function PlaybookView({ auth, mine, team }) {
   const [sit, setSit] = useState(null);
   const [aperte, setAperte] = useState({});
   const [focus, setFocus] = useState(null);
+  const [back, setBack] = useState(null); // da dove arrivo: tab, ricerca e situazione
   const toggle = id => setAperte(a => ({ ...a, [id]: !a[id] }));
-  const openCard = id => { setFocus(id); setAperte(a => ({ ...a, [id]: true })); setQ(""); setTab("cerca1"); };
+  const openCard = id => { setBack({ tab, q, sit }); setFocus(id); setAperte(a => ({ ...a, [id]: true })); setQ(""); setTab("cerca1"); };
+  const tornaIndietro = () => { const b = back || { tab: "wb", q: "", sit: null }; setFocus(null); setQ(b.q || ""); setSit(b.sit || null); setTab(b.tab === "cerca1" ? "wb" : b.tab); setBack(null); };
 
   const indice = useMemo(() => ALL_CARDS.map(c => ({ c, txt: norm(textOf(c)) })), []);
   const risultati = useMemo(() => {
@@ -312,7 +314,7 @@ export function PlaybookView({ auth, mine, team }) {
 
       {!mostraRisultati && tab === "cerca1" && focusCard && (
         <div>
-          <button onClick={() => { setTab("wb"); setFocus(null); }} style={{ ...chip(false), marginBottom: 10 }}>← Indietro</button>
+          <button onClick={tornaIndietro} style={{ ...chip(false), marginBottom: 10 }}>← Indietro</button>
           <CardView card={{ ...focusCard }} vals={vals} setVal={setVal} open={true} onToggle={() => {}} mostraSezione />
         </div>)}
 
