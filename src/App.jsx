@@ -1623,8 +1623,8 @@ function CountdownCiclo({ ciclo }) {
       </div>
       <div style={{display:"flex",gap:18}}>
         {[["giorni",giorni],["ore",ore],["min",min],["sec",sec]].map(([label,val])=>(
-          <div key={label} style={{textAlign:"center"}}>
-            <div style={{fontSize:30,fontWeight:900,color:"var(--text)",lineHeight:1}}>{box(val)}</div>
+          <div key={label} style={{textAlign:"center",minWidth:62}}>
+            <div style={{fontSize:30,fontWeight:900,color:"var(--text)",lineHeight:1,fontVariantNumeric:"tabular-nums",display:"flex",justifyContent:"center"}}>{box(val).split("").map((d,i)=><span key={i} style={{display:"inline-block",width:"0.66em",textAlign:"center"}}>{d}</span>)}</div>
             <div style={{fontSize:9,color:"var(--muted)",fontWeight:700,textTransform:"uppercase",letterSpacing:1,marginTop:2}}>{label}</div>
           </div>
         ))}
