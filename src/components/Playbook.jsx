@@ -63,6 +63,28 @@ function textOf(card) {
 }
 const norm = s => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 
+
+// Copia negli appunti: prima l'API moderna, se fallisce il metodo "vecchio" (funziona ovunque). Mostra "Copiato ✓".
+function CopiaBtn({ testo }) {
+  const [ok, setOk] = useState(null);
+  const vecchio = () => {
+    try {
+      const ta = document.createElement("textarea");
+      ta.value = testo; ta.setAttribute("readonly", ""); ta.style.cssText = "position:fixed;top:0;left:0;opacity:0;font-size:16px";
+      document.body.appendChild(ta); ta.focus(); ta.select(); ta.setSelectionRange(0, testo.length);
+      const r = document.execCommand("copy"); document.body.removeChild(ta); return r;
+    } catch (_) { return false; }
+  };
+  const copia = async () => {
+    let r = false;
+    try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(testo); r = true; } } catch (_) {}
+    if (!r) r = vecchio();
+    setOk(r); setTimeout(() => setOk(null), 2200);
+  };
+  return <button onClick={copia} style={{ marginTop: 8, ...chip(ok === true), padding: "5px 12px", fontSize: 12.5, ...(ok === false ? { borderColor: "#ef4444", color: "#ef4444" } : {}) }}>
+    {ok === true ? "Copiato ✓" : ok === false ? "Non riesco: seleziona e copia a mano" : "Copia"}</button>;
+}
+
 function Campo({ k, ph, vals, setVal, rows = 3 }) {
   return <textarea value={vals[k] || ""} onChange={e => setVal(k, e.target.value)} placeholder={ph || "Scrivi qui…"} rows={rows}
     style={{ width: "100%", boxSizing: "border-box", marginTop: 6, padding: "10px 12px", borderRadius: 10, border: "1px solid var(--border)", background: "var(--bg)", color: "var(--text)", fontSize: 14.5, fontFamily: "inherit", resize: "vertical" }} />;
@@ -85,7 +107,7 @@ function Blocco({ b, i, card, vals, setVal }) {
     <div style={{ margin: "10px 0", padding: "12px 14px", borderRadius: 12, border: "1px dashed " + GOLD, background: GOLD + "12" }}>
       <div style={{ fontSize: 12, fontWeight: 800, color: GOLD, letterSpacing: .6, marginBottom: 4 }}>📋 SCRIPT</div>
       <div style={{ fontSize: 15, lineHeight: 1.55, fontStyle: "italic" }}>{b.scr}</div>
-      <button onClick={() => { try { navigator.clipboard.writeText(b.scr.replace(/^“|”$/g, "")); } catch (_) {} }} style={{ marginTop: 8, ...chip(false), padding: "5px 12px", fontSize: 12.5 }}>Copia</button>
+      <CopiaBtn testo={b.scr.replace(/^“|”$/g, "")} />
     </div>);
   if (b.rif || b.es) return (
     <div style={{ margin: "10px 0" }}>
