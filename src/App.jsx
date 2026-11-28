@@ -10,6 +10,7 @@ import { setLang } from "./i18n";
 import { Assistente } from "./components/Assistente";
 import { MappaSezione } from "./components/Mappa";
 import { OnboardingView } from "./components/Onboarding";
+import { PlaybookView } from "./components/Playbook";
 
 const SB_URL = "https://gyxvhnwzkhjrgpqvakfw.supabase.co";
 const SB_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imd5eHZobnd6a2hqcmdwcXZha2Z3Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODM5NTEzOTQsImV4cCI6MjA5OTUyNzM5NH0.aYAzw7j6YcBIWdBsdHq0ibZrjyyK5CZqNAcchfdQt0o";
@@ -1478,6 +1479,7 @@ export default function App() {
         {auth && <button className="tema-btn" onClick={()=>setScuro(v=>!v)} aria-label={scuro?"Tema chiaro":"Tema scuro"} title={scuro?"Passa al chiaro":"Passa allo scuro"}>{scuro?"☀️":"🌙"}</button>}
         {auth && ready && ticketPronti && <EventoPopup haTicket={ticketRows.some(r=>r.evento==="global-mission" && r.user_id===auth.userId)} vip={isVip({nome:auth.profile?.nome, cognome:auth.profile?.cognome})} anteprima={auth.userId===LUDOVICO_ID} />}
         {view==="onboarding" && <OnboardingView auth={auth} />}
+        {view==="playbook" && auth.userId===LUDOVICO_ID && <PlaybookView auth={auth} mine={data} team={teamProspects} />}
         {view==="profilo" && <ProfiloView auth={auth} onUpdateProfile={updateProfile} downlineCount={downline.filter(m=>m.attivo!==false).length} showToast={showToast} />}
       </main>
 
@@ -1499,6 +1501,7 @@ export default function App() {
               {id:"team",label:"Team",icon:"\ud83d\udc65",badge:downline.filter(m=>m.attivo!==false).length||0},
               {id:"eventi",label:"Eventi",icon:"\ud83c\udf9f\ufe0f"},
               ...(sonoLeader?[{id:"xc",label:"XC",icon:"\ud83d\udcb1"}]:[]),
+              ...(auth.userId===LUDOVICO_ID?[{id:"playbook",label:"Playbook",icon:"\ud83d\udcd8"}]:[]),
               {id:"stats",label:"Statistica",icon:"\ud83d\udcca"},
               {id:"onboarding",label:"Onboarding",icon:"\ud83d\ude80"},
               {id:"profilo",label:"Profilo",icon:"\ud83d\udc64"},
@@ -1546,6 +1549,7 @@ function Sidebar({ view, setView, data, auth, onLogout, downlineCount, sonoLeade
     { id:"team",    icon:"\ud83d\udc65", label:"Team", badge:downlineCount||0 },
     { id:"eventi",  icon:"\ud83c\udf9f\ufe0f", label:"Eventi" },
     ...(sonoLeader?[{ id:"xc", icon:"\ud83d\udcb1", label:"XC" }]:[]),
+    ...(auth?.userId===LUDOVICO_ID?[{ id:"playbook", icon:"\ud83d\udcd8", label:"Playbook" }]:[]),
     { id:"stats",   icon:"\ud83d\udcca", label:"Statistica" },
     { id:"onboarding", icon:"\ud83d\ude80", label:"Onboarding" },
     { id:"profilo", icon:"\ud83d\udc64", label:"Profilo" },
