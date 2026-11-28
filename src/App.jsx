@@ -1587,7 +1587,7 @@ function Sidebar({ view, setView, data, auth, onLogout, downlineCount, sonoLeade
 function cicloColor(t) {
   const sett = Math.min(3, Math.max(0, Math.floor(t*4)));
   const hsl = ["145,62%,40%","48,95%,44%","26,95%,48%","0,85%,48%"][sett];
-  return { solid:"hsl("+hsl+")", tint:"hsla("+hsl+",.09)", glow: 16 };
+  return { solid:"hsl("+hsl+")", tint:"hsla("+hsl+",.09)", fill:"hsla("+hsl+",.30)", glow: 16 };
 }
 
 //  DASHBOARD 
@@ -1611,17 +1611,15 @@ function CountdownCiclo({ ciclo }) {
   const box = v => String(v).padStart(2,"0");
   // Colore: verde a inizio ciclo → giallo a metà → arancione quando manca 1 settimana → rosso sempre più acceso fino alla chiusura
   const col = cicloColor(elapsedMs/totMs);
+  const fillPct = (elapsedMs/totMs*100).toFixed(2); // quanto del ciclo è passato: il riquadro si colora da sinistra
   return (
-    <div style={{background:"var(--bg2)",backgroundImage:"linear-gradient("+col.tint+","+col.tint+")",border:"1.5px solid "+col.solid,borderRadius:14,padding:"14px 22px",marginBottom:16,display:"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:16,boxShadow:"0 0 "+col.glow+"px -4px "+col.solid,transition:"border-color 1s,background-image 1s"}}>
+    <div style={{background:"var(--bg2)",backgroundImage:"linear-gradient(90deg,"+col.fill+" "+fillPct+"%,transparent "+fillPct+"%),linear-gradient("+col.tint+","+col.tint+")",border:"1.5px solid "+col.solid,borderRadius:14,padding:"14px 22px",marginBottom:16,display:"flex",alignItems:"center",justifyContent:"space-between",flexWrap:"wrap",gap:16,boxShadow:"0 0 "+col.glow+"px -4px "+col.solid,transition:"border-color 1s,background-image 1s"}}>
       <div style={{flex:1,minWidth:220}}>
         <div style={{fontSize:10,color:col.solid,fontWeight:800,textTransform:"uppercase",letterSpacing:1}}>Chiusura ciclo{diff<7*86400000&&diff>0?" · ultima settimana":""}</div>
         <div style={{fontSize:15,fontWeight:800,color:"var(--text)",marginTop:2}}>
           {target.toLocaleDateString("it-IT",{weekday:"long",day:"numeric",month:"long"})} alle ore {box(target.getHours())}:{box(target.getMinutes())}
         </div>
-        <div style={{marginTop:10,height:6,borderRadius:4,background:"var(--bg4)",overflow:"hidden",maxWidth:360}}>
-          <div style={{height:"100%",width:pct+"%",background:col.solid,borderRadius:4,transition:"background 1s"}} />
-        </div>
-        <div style={{fontSize:11,color:"var(--muted)",marginTop:6}}>Giorno {giornoNum} di 28</div>
+        <div style={{fontSize:12,color:"var(--text)",fontWeight:700,marginTop:8,opacity:.75}}>Giorno {giornoNum} di 28 · {pct}% del ciclo</div>
       </div>
       <div style={{display:"flex",gap:18}}>
         {[["giorni",giorni],["ore",ore],["min",min],["sec",sec]].map(([label,val])=>(
