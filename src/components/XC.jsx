@@ -4,6 +4,17 @@ import { useState } from "react";
 export const XC_CPA = 220; // $ una tantum per cliente eToro qualificato
 export const XC_PERC = { 1:40, 2:20, 3:15, 4:15, 5:10 };
 
+// eToro conteggia il 15 del mese i depositi del mese precedente e li paga verso il 20.
+// Se un deposito non risulta pagato oltre il 20 del mese dopo, lo segnaliamo "in ritardo". (Cambia qui se cambia la regola.)
+export const XC_GIORNO_PAGAMENTO = 20;
+const isoLocal = d => d.getFullYear()+"-"+String(d.getMonth()+1).padStart(2,"0")+"-"+String(d.getDate()).padStart(2,"0");
+function scadenzaPagamento(dataDeposito) {
+  const [y,m] = String(dataDeposito||"").slice(0,10).split("-").map(Number);
+  if (!y || !m) return null;
+  return (m===12?y+1:y)+"-"+String(m===12?1:m+1).padStart(2,"0")+"-"+String(XC_GIORNO_PAGAMENTO).padStart(2,"0");
+}
+const giorniOltre = (scad, oggi) => Math.floor((Date.parse(oggi+"T12:00:00")-Date.parse(scad+"T12:00:00"))/86400000);
+
 const card = { background:"var(--bg2)", border:"1px solid var(--border)", borderRadius:16 };
 const inp  = { padding:"6px 8px", fontSize:12.5, borderRadius:8, minWidth:0 };
 
@@ -49,9 +60,111 @@ function SponsorEdit({ nome, corretto, options, onPick }) {
   );
 }
 
+// 🔍 Verifica con XConnectly: confronta quello che mostra XConnectly (solo numeri per tier) con quello che prevede il CRM
+function VerificaXC({ affPerTier, depositi, usd }) {
+  const KEY = "dl_xcver";
+  const base = { open:false, chips:["","","","",""], mese:"", prima:true, euro:["","","","",""] };
+  const [st, setSt] = useState(() => { try { return { ...base, ...JSON.parse(localStorage.getItem(KEY)||"{}") }; } catch(e) { return base; } });
+  const upd = patch => setSt(o => { const n = { ...o, ...patch }; try { localStorage.setItem(KEY, JSON.stringify(n)); } catch(e){} return n; });
+  const setArr = (k,i,v) => upd({ [k]: st[k].map((x,j)=>j===i?v:x) });
+  const num = v => (v===""||v==null) ? null : Number(String(v).replace(",","."));
+  const T = [1,2,3,4,5];
+  const th = { textAlign:"left", fontSize:10.5, fontWeight:700, color:"var(--muted)", textTransform:"uppercase", letterSpacing:.6, padding:"4px 8px" };
+  const td = { padding:"5px 8px", fontSize:13, color:"var(--text)", verticalAlign:"top" };
+
+  // mese dei depositi da confrontare
+  const meseDep = (() => {
+    if (!st.mese) return "";
+    if (!st.prima) return st.mese;
+    const [y,m] = st.mese.split("-").map(Number);
+    return (m===1?y-1:y)+"-"+String(m===1?12:m-1).padStart(2,"0");
+  })();
+  const depMese = meseDep ? depositi.filter(d => String(d.data||"").slice(0,7)===meseDep) : [];
+  const crmN = l => depMese.filter(d=>d.lvl===l).length;
+  const xcN = i => { const e = num(st.euro[i]); return e==null ? null : Math.round(e/(XC_CPA*XC_PERC[i+1]/100)); };
+  const haEuro = st.euro.some(x=>x!=="");
+
+  // dove XConnectly ha più persone di quelle del CRM e dove ne ha meno → possibile persona spostata
+  const delta = T.map((l,i) => xcN(i)==null ? null : xcN(i) - crmN(l));
+  const piu = T.filter((l,i)=>delta[i]>0), meno = T.filter((l,i)=>delta[i]<0);
+
+  return (
+    <div style={{...card,padding:"12px 16px",margin:"0 0 16px"}}>
+      <button onClick={()=>upd({open:!st.open})} style={{background:"none",border:"none",cursor:"pointer",fontFamily:"inherit",fontWeight:800,fontSize:14,color:"var(--text)",padding:0,width:"100%",textAlign:"left"}}>
+        {(st.open?"▾ ":"▸ ")+"🔍 Verifica con XConnectly"}
+        <span style={{fontWeight:500,fontSize:12,color:"var(--muted)",marginLeft:8}}>XConnectly non ti dice chi ti ha pagato: qui confronti i suoi numeri con il CRM</span>
+      </button>
+      {st.open && (
+        <div style={{marginTop:12,fontSize:13,color:"var(--text)",lineHeight:1.55}}>
+          <div style={{fontWeight:800,marginBottom:4}}>1 · Struttura: quanti affiliate hai per livello</div>
+          <div style={{color:"var(--muted)",fontSize:12,marginBottom:6}}>Scrivi i numeri che vedi su XConnectly, pagina Organisation (Tier 1, Tier 2…). Se non tornano, nel CRM c'è qualcuno segnato al livello sbagliato (o manca un affiliate).</div>
+          <table style={{borderCollapse:"collapse",width:"100%",maxWidth:620}}>
+            <thead><tr><th style={th}>Livello</th><th style={th}>XConnectly</th><th style={th}>CRM</th><th style={th}>Esito</th><th style={th}>Chi sono nel CRM</th></tr></thead>
+            <tbody>{T.map((l,i)=>{ const x = num(st.chips[i]); const c = affPerTier[l]||[]; const ok = x!=null && x===c.length;
+              return (<tr key={l} style={{borderTop:"1px solid var(--border)"}}>
+                <td style={td}><b>{"Tier "+l}</b></td>
+                <td style={td}><input type="number" min="0" value={st.chips[i]} onChange={e=>setArr("chips",i,e.target.value)} style={{...inp,width:64}} /></td>
+                <td style={td}><b>{c.length}</b></td>
+                <td style={{...td,fontWeight:800,color:x==null?"var(--muted)":ok?"#059669":"#dc2626"}}>{x==null?"—":ok?"✅ torna":(x>c.length?"❌ XC ne ha "+(x-c.length)+" in più":"❌ XC ne ha "+(c.length-x)+" in meno")}</td>
+                <td style={{...td,fontSize:12,color:"var(--muted)"}}>{c.length ? c.join(", ") : "—"}</td>
+              </tr>); })}</tbody>
+          </table>
+
+          <div style={{fontWeight:800,margin:"16px 0 4px"}}>2 · Pagamento mensile eToro: quante persone per livello</div>
+          <div style={{color:"var(--muted)",fontSize:12,marginBottom:6}}>Su XConnectly, Payouts → periodo mensile → "Tier Summary": scrivi i $ di ogni tier. Dai $ ricavo quante persone sono (ogni persona vale $88 al Tier 1, $44 al 2, $33 al 3 e al 4, $22 al 5).</div>
+          <div style={{display:"flex",gap:10,flexWrap:"wrap",alignItems:"center",marginBottom:8}}>
+            <label style={{fontSize:12.5}}>Mese del pagamento: <input type="month" value={st.mese} onChange={e=>upd({mese:e.target.value})} style={{...inp,width:150}} /></label>
+            <label style={{fontSize:12.5,display:"flex",gap:6,alignItems:"center"}}>Conta i depositi di:
+              <select value={st.prima?"prima":"stesso"} onChange={e=>upd({prima:e.target.value==="prima"})} style={{...inp}}>
+                <option value="prima">il mese prima (come dice eToro)</option>
+                <option value="stesso">lo stesso mese</option>
+              </select>
+            </label>
+          </div>
+          <table style={{borderCollapse:"collapse",width:"100%",maxWidth:700}}>
+            <thead><tr><th style={th}>Livello</th><th style={th}>$ su XConnectly</th><th style={th}>Persone (da $)</th><th style={th}>Attese dal CRM</th><th style={th}>Esito</th></tr></thead>
+            <tbody>{T.map((l,i)=>{ const n = xcN(i); const c = crmN(l); const ok = n!=null && n===c;
+              return (<tr key={l} style={{borderTop:"1px solid var(--border)"}}>
+                <td style={td}><b>{"Tier "+l}</b> <span style={{color:"var(--muted)",fontSize:11.5}}>{usd(XC_CPA*XC_PERC[l]/100)+" a testa"}</span></td>
+                <td style={td}><input type="number" min="0" step="0.01" value={st.euro[i]} onChange={e=>setArr("euro",i,e.target.value)} style={{...inp,width:84}} /></td>
+                <td style={td}>{n==null?"—":<b>{n}</b>}</td>
+                <td style={td}>{meseDep?<b>{c}</b>:"—"}</td>
+                <td style={{...td,fontWeight:800,color:n==null||!meseDep?"var(--muted)":ok?"#059669":"#dc2626"}}>{n==null||!meseDep?"—":ok?"✅ torna":"❌ "+(n>c?"+":"")+(n-c)}</td>
+              </tr>); })}</tbody>
+          </table>
+
+          {!meseDep && <div style={{marginTop:8,fontSize:12,color:"var(--muted)"}}>Scegli il mese del pagamento per vedere il confronto.</div>}
+          {meseDep && (
+            <div style={{marginTop:10}}>
+              <div style={{fontSize:12,color:"var(--muted)",marginBottom:6}}>{"Depositi eToro nel CRM datati "+meseDep+": "+depMese.length+" (solo quelli che ti pagano, livelli 1-5)."}</div>
+              {haEuro && piu.length===0 && meno.length===0 && <div style={{background:"#10b98118",border:"1px solid #10b98155",borderRadius:10,padding:"8px 12px",fontWeight:700}}>✅ I numeri per livello tornano: XConnectly sta pagando come prevede il CRM.</div>}
+              {haEuro && (piu.length>0 || meno.length>0) && (
+                <div style={{background:"#dc262612",border:"1px solid #dc262655",borderRadius:10,padding:"8px 12px"}}>
+                  <b>Non tornano.</b>{" "}
+                  {piu.length>0 && meno.length>0
+                    ? "XConnectly conta persone in più al "+piu.map(l=>"Tier "+l).join(", ")+" e in meno al "+meno.map(l=>"Tier "+l).join(", ")+": probabilmente qualcuno è pagato a un livello diverso dal CRM. I sospetti sono questi:"
+                    : (piu.length>0 ? "XConnectly paga più persone di quelle del CRM al "+piu.map(l=>"Tier "+l).join(", ")+": c'è un deposito che il CRM non ha (o ha in un altro mese)." : "XConnectly paga meno persone di quelle del CRM al "+meno.map(l=>"Tier "+l).join(", ")+": qualcuno non è stato ancora pagato (o è in un altro mese).")}
+                  {meno.map(l=>(
+                    <div key={l} style={{marginTop:6,fontSize:12.5}}>{"Persone che il CRM mette al Tier "+l+": "}<b>{depMese.filter(d=>d.lvl===l).map(d=>d.nome).join(", ")||"—"}</b></div>
+                  ))}
+                </div>
+              )}
+              {depMese.length>0 && (
+                <details style={{marginTop:8}}><summary style={{cursor:"pointer",fontSize:12,fontWeight:700,color:"var(--a2)"}}>Vedi tutti i depositi del mese</summary>
+                  <div style={{fontSize:12.5,marginTop:4}}>{depMese.sort((a,b)=>a.lvl-b.lvl).map((d,i)=><div key={i}>{"Tier "+d.lvl+" · "+d.nome+" · "+String(d.data).split("-").reverse().join("/")+(d.pagato?" · pagato"+(d.lp?" a livello "+d.lp:""):" · non pagato")}</div>)}</div>
+                </details>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export default function XCView({ auth, allProfiles, downline, clienti, rows, onSave, spill, onSpill, leaderIds }) {
   const [q, setQ] = useState("");
-  const [tab, setTab] = useState("tutti"); // tutti | affiliate | depositanti | controllare | spillover
+  const [tab, setTab] = useState("tutti"); // tutti | affiliate | depositanti | controllare | ritardo | spillover
 
   const nome = m => (((m.nome||m.email||"")+" "+(m.cognome||"")).trim()) || "—";
   const byId = {};
@@ -106,6 +219,7 @@ export default function XCView({ auth, allProfiles, downline, clienti, rows, onS
     return tutti.map(t=>({ id:t.id, label: conta[t.nome]>1 ? t.nome+" ("+t.id.slice(0,4)+")" : t.nome })).sort((a,b)=>a.label.localeCompare(b.label));
   })();
 
+  const OGGI = isoLocal(new Date());
   const list = attivi.map(m => {
     const r = rowOf(m.id);
     const dep = !!(r.etoro || r.broker);
@@ -119,7 +233,12 @@ export default function XCView({ auth, allProfiles, downline, clienti, rows, onS
     // "in mano a": il primo leader (dal basso) che non l'ha passato su
     const inMano = sotto.find(l=>!marked(m.id,l)) || null;
     const mioSpill = marked(m.id, auth.userId);
-    return { m, r, dep, lv, diverso, strano, controllato, pagatoGiusto, sotto, passato, inMano, mioSpill };
+    // pagamento eToro in ritardo? (solo se è un deposito che ti deve pagare: livello 1-5)
+    const paga = lv.ok && lv.atteso<=5;
+    const scad = (r.etoro && !r.etoro_pagato && r.etoro_data) ? scadenzaPagamento(r.etoro_data) : null;
+    const ritardo = (scad && paga) ? Math.max(0, giorniOltre(scad, OGGI)) : 0;
+    const senzaData = !!(r.etoro && !r.etoro_pagato && !r.etoro_data && paga);
+    return { m, r, dep, lv, diverso, strano, controllato, pagatoGiusto, sotto, passato, inMano, mioSpill, scad, ritardo, senzaData };
   });
 
   const attiviLista = list.filter(x=>!x.mioSpill);
@@ -134,11 +253,20 @@ export default function XCView({ auth, allProfiles, downline, clienti, rows, onS
   const fmt$ = n => "$"+(Math.round(n*100)/100).toLocaleString("it-IT");
   const nBr   = attiviLista.filter(x=>x.r.broker).length;
   const nCtrl = attiviLista.filter(x=>x.diverso).length;
+  const inRitardo = attiviLista.filter(x=>x.ritardo>0);
+  const nRit = inRitardo.length;
+  const eurRit = inRitardo.reduce((a,x)=>a+quota(x),0);
+  const nSenzaData = attiviLista.filter(x=>x.senzaData).length;
+
+  // dati per la verifica con XConnectly
+  const affPerTier = {};
+  attiviLista.filter(x=>x.r.affiliate && x.lv.ok && x.lv.atteso<=5).forEach(x=>{ (affPerTier[x.lv.atteso] = affPerTier[x.lv.atteso]||[]).push(nome(x.m)); });
+  const depositiVer = attiviLista.filter(x=>x.r.etoro && x.lv.ok && x.lv.atteso<=5).map(x=>({ nome:nome(x.m), data:x.r.etoro_data||"", lvl:x.lv.atteso, pagato:!!x.r.etoro_pagato, lp:x.r.etoro_livello_pagato?Number(x.r.etoro_livello_pagato):null }));
 
   const ql = q.trim().toLowerCase();
   const shown = (tab==="spillover" ? list.filter(x=>x.mioSpill) : attiviLista).filter(x =>
     (!ql || nome(x.m).toLowerCase().includes(ql) || (x.r.email||"").toLowerCase().includes(ql)) &&
-    (tab==="tutti" || tab==="spillover" || (tab==="affiliate" && x.r.affiliate) || (tab==="depositanti" && x.dep) || (tab==="controllare" && x.diverso))
+    (tab==="tutti" || tab==="spillover" || (tab==="affiliate" && x.r.affiliate) || (tab==="depositanti" && x.dep) || (tab==="controllare" && x.diverso) || (tab==="ritardo" && x.ritardo>0))
   ).sort((a,b)=> (b.dep-a.dep) || nome(a.m).localeCompare(nome(b.m)));
 
   // ---------- REPORT (solo eToro: il broker paga sul volume e non si può controllare) ----------
@@ -153,7 +281,7 @@ export default function XCView({ auth, allProfiles, downline, clienti, rows, onS
       const mancano = (x.r.etoro_pagato && lp && qPag < qAtt) ? qAtt - qPag : 0;
       const sbagliato = !!(x.r.etoro_pagato && lp && lp !== atteso);
       return { nome:nome(x.m), email:x.r.email||"", data:x.r.etoro_data||"", pagato:!!x.r.etoro_pagato, lp, atteso, nominale:x.lv.nominale, qAtt, qPag, mancano, sbagliato,
-               mancaLivello: !!(x.r.etoro_pagato && !lp) };
+               mancaLivello: !!(x.r.etoro_pagato && !lp), ritardo:x.ritardo, scad:x.scad };
     });
     const gruppi = [1,2,3,4,5,6].map(l=>({ l, righe: righe.filter(r=> (r.atteso<=5?r.atteso:6)===l).sort((a,b)=>String(a.data).localeCompare(String(b.data))) }));
     const pagati = righe.filter(r=>r.pagato), daPagare = righe.filter(r=>!r.pagato), sbagl = righe.filter(r=>r.sbagliato);
@@ -165,6 +293,8 @@ export default function XCView({ auth, allProfiles, downline, clienti, rows, onS
       totDaPagare: daPagare.reduce((a,r)=>a+r.qAtt,0),
       totPagatoAtteso: pagati.reduce((a,r)=>a+r.qAtt,0),
       totMancano: sbagl.reduce((a,r)=>a+r.mancano,0),
+      ritardati: daPagare.filter(r=>r.ritardo>0),
+      totRitardo: daPagare.filter(r=>r.ritardo>0).reduce((a,r)=>a+r.qAtt,0),
       senzaLivello: righe.filter(r=>r.mancaLivello).length,
       nBroker: attiviLista.filter(x=>x.r.broker).length,
       nSpill: list.filter(x=>x.mioSpill || !x.lv.ok).filter(x=>x.r.etoro).length,
@@ -175,16 +305,17 @@ export default function XCView({ auth, allProfiles, downline, clienti, rows, onS
   function testoReport(R) {
     let t = "Verifica pagamenti eToro (CPA) – "+R.leader+" – "+R.oggi+"\n\n";
     t += "Buongiorno, vi scrivo per verificare i pagamenti eToro del mio account. Di seguito i clienti con deposito, il livello a cui dovrebbero essere pagati secondo la struttura (contando solo gli affiliate tra me e il cliente) e, dove già pagati, il livello con cui li ho ricevuti.\n\n";
+    if (R.ritardati.length) t += "ATTENZIONE – "+R.ritardati.length+(R.ritardati.length===1?" deposito risulta":" depositi risultano")+(R.ritardati.length===1?" NON PAGATO":" NON PAGATI")+" OLTRE I TEMPI (i depositi di un mese vengono conteggiati il 15 del mese successivo e pagati entro circa il "+XC_GIORNO_PAGAMENTO+"): "+usd(R.totRitardo)+" dovuti. Sono segnati \"IN RITARDO\" qui sotto.\n\n";
     R.gruppi.forEach(g=>{ if(!g.righe.length) return;
       t += livTit(g.l).toUpperCase()+" ("+g.righe.length+")\n";
       g.righe.forEach(r=>{
         t += "- "+r.nome+" – "+(r.email||"email mancante")+" – deposito "+dataIt(r.data)+" – ";
-        t += r.pagato ? ("PAGATO"+(r.lp?" a livello "+r.lp:" (livello non indicato)")+(r.sbagliato?" – ERRORE: doveva essere livello "+r.atteso+(r.mancano?" (differenza "+usd(r.mancano)+")":""):"")) : "NON ANCORA PAGATO (dovuto: livello "+r.atteso+")";
+        t += r.pagato ? ("PAGATO"+(r.lp?" a livello "+r.lp:" (livello non indicato)")+(r.sbagliato?" – ERRORE: doveva essere livello "+r.atteso+(r.mancano?" (differenza "+usd(r.mancano)+")":""):"")) : "NON ANCORA PAGATO (dovuto: livello "+r.atteso+")"+(r.ritardo>0?" – IN RITARDO di "+r.ritardo+(r.ritardo===1?" giorno":" giorni")+" (doveva essere pagato entro il "+dataIt(r.scad)+")":"");
         t += "\n";
       });
       t += "\n";
     });
-    t += "RIEPILOGO: "+R.righe.length+" depositi eToro, "+R.pagati.length+" pagati, "+R.daPagare.length+" non ancora pagati ("+usd(R.totDaPagare)+" dovuti). ";
+    t += "RIEPILOGO: "+R.righe.length+" depositi eToro, "+R.pagati.length+" pagati, "+R.daPagare.length+" non ancora pagati ("+usd(R.totDaPagare)+" dovuti)"+(R.ritardati.length?", di cui "+R.ritardati.length+" in ritardo ("+usd(R.totRitardo)+")":"")+". ";
     if (R.sbagl.length) t += R.sbagl.length+" pagati a un livello diverso da quello corretto (differenza "+usd(R.totMancano)+"). ";
     t += "\n\nVi chiedo di controllare e riallineare i pagamenti. Grazie.";
     return t;
@@ -193,14 +324,14 @@ export default function XCView({ auth, allProfiles, downline, clienti, rows, onS
     const css = "body{font-family:Arial,Helvetica,sans-serif;color:#14162e;margin:28px;font-size:12px}h1{font-size:22px;margin:0 0 4px}h2{font-size:15px;margin:22px 0 6px;color:#4f46e5}.sub{color:#555;margin-bottom:14px}.box{display:flex;gap:10px;margin:14px 0}.c{flex:1;border:1px solid #d6d3f0;border-radius:8px;padding:8px 10px}.c b{display:block;font-size:18px}table{width:100%;border-collapse:collapse;margin-bottom:6px}th,td{text-align:left;padding:5px 6px;border-bottom:1px solid #e5e5ef;vertical-align:top}th{font-size:10px;text-transform:uppercase;color:#666}.ok{color:#0b7a55;font-weight:bold}.no{color:#b45309;font-weight:bold}.err{color:#b91c1c;font-weight:bold}.note{color:#555;font-size:11px;margin-top:14px}@media print{body{margin:12mm}}";
     let h = "<!doctype html><html><head><meta charset='utf-8'><title>Report XC – "+esc(R.leader)+"</title><style>"+css+"</style></head><body>";
     h += "<h1>Report XC · pagamenti eToro</h1><div class='sub'>"+esc(R.leader)+" · "+esc(R.oggi)+"</div>";
-    h += "<div class='box'><div class='c'>Depositi eToro<b>"+R.righe.length+"</b></div><div class='c'>Già pagati<b>"+R.pagati.length+"</b></div><div class='c'>Non ancora pagati<b>"+R.daPagare.length+"</b>"+esc(usd(R.totDaPagare))+" dovuti</div><div class='c'>Pagati a livello sbagliato<b>"+R.sbagl.length+"</b>"+(R.sbagl.length?esc(usd(R.totMancano))+" di differenza":"")+"</div></div>";
+    h += "<div class='box'><div class='c'>Depositi eToro<b>"+R.righe.length+"</b></div><div class='c'>Già pagati<b>"+R.pagati.length+"</b></div><div class='c'>Non ancora pagati<b>"+R.daPagare.length+"</b>"+esc(usd(R.totDaPagare))+" dovuti</div><div class='c'>In ritardo<b style='color:#dc2626'>"+R.ritardati.length+"</b>"+(R.ritardati.length?esc(usd(R.totRitardo))+" dovuti":"")+"</div><div class='c'>Pagati a livello sbagliato<b>"+R.sbagl.length+"</b>"+(R.sbagl.length?esc(usd(R.totMancano))+" di differenza":"")+"</div></div>";
     R.gruppi.forEach(g=>{
       if (g.l===6 && !g.righe.length) return;
       h += "<h2>"+esc(livTit(g.l))+" – "+g.righe.length+(g.righe.length===1?" persona":" persone")+"</h2>";
       if(!g.righe.length){ h += "<div class='sub'>Nessuno a questo livello.</div>"; return; }
       h += "<table><tr><th>Persona</th><th>Email</th><th>Deposito</th><th>Stato</th><th>Pagato a</th><th>Dovuto</th></tr>";
       g.righe.forEach(r=>{
-        h += "<tr><td>"+esc(r.nome)+"</td><td>"+esc(r.email||"manca")+"</td><td>"+esc(dataIt(r.data))+"</td><td class='"+(r.pagato?"ok":"no")+"'>"+(r.pagato?"Pagato":"Da pagare")+"</td><td class='"+(r.sbagliato?"err":"")+"'>"+(r.pagato?(r.lp?"L"+r.lp:"non indicato"):"—")+(r.sbagliato&&r.mancano?" (−"+esc(usd(r.mancano))+")":"")+"</td><td>"+(r.atteso<=5?"L"+r.atteso+" · "+esc(usd(r.qAtt)):"—")+"</td></tr>";
+        h += "<tr><td>"+esc(r.nome)+"</td><td>"+esc(r.email||"manca")+"</td><td>"+esc(dataIt(r.data))+"</td><td class='"+(r.pagato?"ok":"no")+"'>"+(r.pagato?"Pagato":"Da pagare"+(r.ritardo>0?" · <span class='err'>IN RITARDO ("+r.ritardo+" gg)</span>":""))+"</td><td class='"+(r.sbagliato?"err":"")+"'>"+(r.pagato?(r.lp?"L"+r.lp:"non indicato"):"—")+(r.sbagliato&&r.mancano?" (−"+esc(usd(r.mancano))+")":"")+"</td><td>"+(r.atteso<=5?"L"+r.atteso+" · "+esc(usd(r.qAtt)):"—")+"</td></tr>";
       });
       h += "</table>";
     });
@@ -253,7 +384,17 @@ export default function XCView({ auth, allProfiles, downline, clienti, rows, onS
         {stat("eToro da incassare",fmt$(eurDa),"#10b981",nEt+(nEt===1?" persona":" persone"))}
         {stat("eToro già incassato",fmt$(eurIn),"#059669",etPagati.length+(etPagati.length===1?" persona":" persone"))}
         {stat("Da controllare",nCtrl,nCtrl?"#d97706":"var(--muted)","livello diverso dal previsto")}
+        {stat("In ritardo",nRit,nRit?"#dc2626":"var(--muted)",nRit?fmt$(eurRit)+" non ancora pagati":"nessun pagamento in ritardo")}
       </div>
+
+      <VerificaXC affPerTier={affPerTier} depositi={depositiVer} usd={usd} />
+
+      {nRit>0 && (
+        <div style={{background:"#dc262614",border:"1px solid #dc262655",borderRadius:12,padding:"10px 14px",marginBottom:14,fontSize:13,color:"var(--text)",lineHeight:1.5}}>
+          {"⏰ "+nRit+(nRit===1?" deposito eToro non risulta pagato":" depositi eToro non risultano pagati")+" oltre i tempi ("+fmt$(eurRit)+"). eToro conteggia il 15 i depositi del mese prima e paga verso il "+XC_GIORNO_PAGAMENTO+": o non te li hanno pagati, o li hai incassati e non li hai segnati."}
+          {" "}<button onClick={()=>setTab("ritardo")} style={{background:"none",border:"none",color:"var(--a2)",fontWeight:800,cursor:"pointer",fontFamily:"inherit",fontSize:13,textDecoration:"underline"}}>Mostrami</button>
+        </div>
+      )}
 
       {nCtrl>0 && (
         <div style={{background:"#f59e0b14",border:"1px solid #f59e0b40",borderRadius:12,padding:"10px 14px",marginBottom:14,fontSize:13,color:"var(--text)"}}>
@@ -265,7 +406,7 @@ export default function XCView({ auth, allProfiles, downline, clienti, rows, onS
       <div style={{display:"flex",gap:10,flexWrap:"wrap",alignItems:"center",marginBottom:14}}>
         <input value={q} onChange={e=>setQ(e.target.value)} placeholder="Cerca per nome o email..." style={{flex:"1 1 200px",minWidth:180}} />
         <div style={{display:"flex",background:"var(--bg3)",borderRadius:10,padding:4,border:"1px solid var(--border)",flexWrap:"wrap"}}>
-          {[["tutti","Tutti"],["affiliate","Affiliate"],["depositanti","Hanno depositato"],["controllare","Da controllare"],["spillover","Spillover ("+nSpill+")"]].map(([k,l])=>(
+          {[["tutti","Tutti"],["affiliate","Affiliate"],["depositanti","Hanno depositato"],["controllare","Da controllare"],["ritardo","In ritardo ("+nRit+")"],["spillover","Spillover ("+nSpill+")"]].map(([k,l])=>(
             <button key={k} onClick={()=>setTab(k)} className="tabbtn"
               style={{background:tab===k?"var(--bg4)":"transparent",color:tab===k?"var(--a2)":"var(--muted)",boxShadow:tab===k?"inset 0 0 0 1px var(--sidebar-border)":"none",fontSize:11.5,padding:"6px 12px"}}>{l}</button>
           ))}
@@ -275,8 +416,8 @@ export default function XCView({ auth, allProfiles, downline, clienti, rows, onS
       {shown.length===0
         ? <div style={{...card,textAlign:"center",padding:"3rem",color:"var(--muted)",fontSize:14}}>Nessuno da mostrare qui</div>
         : <div style={{display:"flex",flexDirection:"column",gap:12}}>
-            {shown.map(({m,r,dep,lv,diverso,strano,controllato,pagatoGiusto,passato,sotto,inMano,mioSpill})=>(
-              <div key={m.id} style={{...card,padding:"14px 16px",background:passato&&!mioSpill&&!r.controllato?"#facc1522":"var(--bg2)",borderColor:diverso?"#f59e0b66":"var(--border)"}}>
+            {shown.map(({m,r,dep,lv,diverso,strano,controllato,pagatoGiusto,passato,sotto,inMano,mioSpill,scad,ritardo,senzaData})=>(
+              <div key={m.id} style={{...card,padding:"14px 16px",background:passato&&!mioSpill&&!r.controllato?"#facc1522":"var(--bg2)",borderColor:ritardo>0?"#dc262688":diverso?"#f59e0b66":"var(--border)"}}>
                 <div style={{display:"flex",justifyContent:"space-between",gap:12,flexWrap:"wrap",alignItems:"flex-start"}}>
                   <div style={{minWidth:180}}>
                     <div style={{fontWeight:800,fontSize:15,color:"var(--text)"}}>{nome(m)}</div>
@@ -325,6 +466,8 @@ export default function XCView({ auth, allProfiles, downline, clienti, rows, onS
                         <span style={{fontSize:12,fontWeight:800,color:"#059669"}}>eToro</span>
                         <input type="date" defaultValue={r.etoro_data||""} onBlur={e=>{ if((e.target.value||"")!==(r.etoro_data||"")) save(m.id,{etoro_data:e.target.value||null}); }} style={{...inp,width:145}} />
                         <Toggle on={!!r.etoro_pagato} label="💰 Già pagato" color="#059669" onClick={()=>save(m.id,{etoro_pagato:!r.etoro_pagato})} />
+                        {ritardo>0 && <span style={{fontSize:12,fontWeight:800,color:"#dc2626"}}>{"⏰ In ritardo di "+ritardo+(ritardo===1?" giorno":" giorni")+" (doveva arrivare entro il "+dataIt(scad)+")"}</span>}
+                        {senzaData && <span style={{fontSize:11.5,fontWeight:700,color:"#b45309"}}>{"📅 Metti la data del deposito: serve per sapere se il pagamento è in ritardo"}</span>}
                         {r.etoro_pagato && (
                           <label style={{display:"inline-flex",alignItems:"center",gap:6,fontSize:12,fontWeight:700,color:"var(--muted)"}}>
                             {"Pagato a livello"}
