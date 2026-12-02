@@ -60,6 +60,38 @@ function SponsorEdit({ nome, corretto, options, onPick }) {
   );
 }
 
+// data sempre gg/mm/aaaa (il campo "date" del browser cambia ordine in base alla lingua del computer e fa confondere giorno e mese)
+function DataIT({ value, onSave, style }) {
+  const toIt = v => { const [y,m,g] = String(v||"").slice(0,10).split("-"); return (y&&m&&g) ? g+"/"+m+"/"+y : ""; };
+  const [txt, setTxt] = useState(toIt(value));
+  const [err, setErr] = useState(false);
+  const last = toIt(value);
+  if (last !== txt && !err && document.activeElement?.dataset?.dataIt !== "1") { setTimeout(()=>setTxt(last),0); }
+  function commit() {
+    const t = txt.trim();
+    if (!t) { setErr(false); if (value) onSave(null); return; }
+    const m = t.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/);
+    const g = m && +m[1], mo = m && +m[2], y = m && +m[3];
+    const ok = m && mo>=1 && mo<=12 && g>=1 && g<=new Date(y,mo,0).getDate();
+    if (!ok) { setErr(true); return; }
+    setErr(false);
+    const iso = y+"-"+String(mo).padStart(2,"0")+"-"+String(g).padStart(2,"0");
+    setTxt(String(g).padStart(2,"0")+"/"+String(mo).padStart(2,"0")+"/"+y);
+    if (iso !== String(value||"").slice(0,10)) onSave(iso);
+  }
+  // se giorno e mese si possono scambiare (es. 09/11 <-> 11/09) mostro il tasto per invertirli
+  const [vy,vm,vd] = String(value||"").slice(0,10).split("-").map(Number);
+  const scambiabile = !!(vy && vm && vd && vd<=12 && vd!==vm);
+  const inverti = () => onSave(vy+"-"+String(vd).padStart(2,"0")+"-"+String(vm).padStart(2,"0"));
+  return <span style={{display:"inline-flex",gap:6,alignItems:"center"}}>
+    <input data-data-it="1" inputMode="numeric" placeholder="gg/mm/aaaa" value={txt} onChange={e=>setTxt(e.target.value)} onBlur={commit}
+      onKeyDown={e=>{ if(e.key==="Enter") e.target.blur(); }} title={err?"Scrivi la data come gg/mm/aaaa, per esempio 09/11/2026":"gg/mm/aaaa"}
+      style={{...style, borderColor: err?"#dc2626":undefined}} />
+    {scambiabile && <button type="button" onClick={inverti} title={"Scambia giorno e mese: diventa "+String(vm).padStart(2,"0")+"/"+String(vd).padStart(2,"0")+"/"+vy}
+      style={{background:"none",border:"1px solid var(--border2)",borderRadius:8,cursor:"pointer",fontFamily:"inherit",fontSize:12,fontWeight:700,color:"var(--a2)",padding:"4px 8px"}}>⇄ inverti</button>}
+  </span>;
+}
+
 // 🔍 Verifica con XConnectly: confronta quello che mostra XConnectly (solo numeri per tier) con quello che prevede il CRM
 function VerificaXC({ affPerTier, depositi, usd }) {
   const KEY = "dl_xcver";
@@ -464,7 +496,7 @@ export default function XCView({ auth, allProfiles, downline, clienti, rows, onS
                     {r.etoro && (
                       <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
                         <span style={{fontSize:12,fontWeight:800,color:"#059669"}}>eToro</span>
-                        <input type="date" defaultValue={r.etoro_data||""} onBlur={e=>{ if((e.target.value||"")!==(r.etoro_data||"")) save(m.id,{etoro_data:e.target.value||null}); }} style={{...inp,width:145}} />
+                        <DataIT value={r.etoro_data} onSave={v=>save(m.id,{etoro_data:v})} style={{...inp,width:120}} />
                         <Toggle on={!!r.etoro_pagato} label="💰 Già pagato" color="#059669" onClick={()=>save(m.id,{etoro_pagato:!r.etoro_pagato})} />
                         {ritardo>0 && <span style={{fontSize:12,fontWeight:800,color:"#dc2626"}}>{"⏰ In ritardo di "+ritardo+(ritardo===1?" giorno":" giorni")+" (doveva arrivare entro il "+dataIt(scad)+")"}</span>}
                         {senzaData && <span style={{fontSize:11.5,fontWeight:700,color:"#b45309"}}>{"📅 Metti la data del deposito: serve per sapere se il pagamento è in ritardo"}</span>}
@@ -483,7 +515,7 @@ export default function XCView({ auth, allProfiles, downline, clienti, rows, onS
                       <div style={{display:"flex",gap:8,alignItems:"center",flexWrap:"wrap"}}>
                         <span style={{fontSize:12,fontWeight:800,color:"#2563eb"}}>Broker</span>
                         <input defaultValue={r.broker_nome||""} placeholder="Quale broker?" onBlur={e=>{ if(e.target.value!==(r.broker_nome||"")) save(m.id,{broker_nome:e.target.value.trim()||null}); }} style={{...inp,width:140}} />
-                        <input type="date" defaultValue={r.broker_data||""} onBlur={e=>{ if((e.target.value||"")!==(r.broker_data||"")) save(m.id,{broker_data:e.target.value||null}); }} style={{...inp,width:145}} />
+                        <DataIT value={r.broker_data} onSave={v=>save(m.id,{broker_data:v})} style={{...inp,width:120}} />
                       </div>
                     )}
                   </div>
