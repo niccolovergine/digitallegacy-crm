@@ -384,6 +384,51 @@ export default function XCView({ auth, allProfiles, downline, clienti, rows, onS
     setCopiato(true); setTimeout(()=>setCopiato(false),2500);
   }
 
+  // ---------- MESSAGGIO PER IL SUPPORT XC (inglese, senza importi, solo email/data/livello) ----------
+  const [msgXC, setMsgXC] = useState(null);      // null = chiuso, altrimenti { testo, avvisi }
+  const [copiatoXC, setCopiatoXC] = useState(false);
+  function costruisciMsgXC() {
+    const MESI = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+    const ora = new Date();
+    const mp = ora.getDate() <= XC_GIORNO_PAGAMENTO ? ora.getMonth() : (ora.getMonth()+1) % 12;   // mese del prossimo pagamento
+    const R = costruisciReport();
+    const paga = R.righe.filter(r=>r.atteso<=5);
+    const perData = (a,b)=>String(a.data).localeCompare(String(b.data));
+    const verifica = paga.filter(r=>!r.pagato && !(r.ritardo>0)).sort(perData);
+    const ritardo  = paga.filter(r=>!r.pagato && r.ritardo>0).sort(perData);
+    const sbagliati = paga.filter(r=>r.sbagliato).sort(perData);
+    const avvisi = [];
+    const riga = (r,i,extra) => {
+      if (!r.email) avvisi.push(r.nome+": manca l'email");
+      if (!r.data) avvisi.push(r.nome+": manca la data del deposito");
+      return (i+1)+". "+(r.email||"[EMAIL MISSING – "+r.nome+"]")+" – deposit "+(r.data?dataIt(r.data):"[DATE MISSING]")+" – should pay at Level "+r.atteso+(extra?extra(r):"");
+    };
+    let t = "Hello, could you please check the following eToro CPA cases, to be paid out alongside the "+MESI[mp]+" commissions? Thank you very much!\n";
+    let n = 0;
+    const sez = (arr, titolo, testo, extra) => {
+      if (!arr.length) return;
+      n++;
+      t += "\n"+n+") "+titolo+"\n"+testo+"\n\n"+arr.map((r,i)=>riga(r,i,extra)).join("\n")+"\n";
+    };
+    sez(verifica, "TO VERIFY",
+      "Please confirm that each user meets the CPA requirements and that it will be paid at the level indicated. If the level on your side is different, it needs to be moved to the correct one: could you please check and fix it?");
+    sez(ritardo, "OVERDUE – not paid yet",
+      "These deposits were not included in any payout so far. Could you please check them separately and let us know the reason? If they are eligible, please add them to this payout, at the level indicated.");
+    sez(sbagliati, "ALREADY PAID AT A DIFFERENT LEVEL",
+      "These were paid at a level different from the one they should be. Could you please review them and adjust the difference?",
+      r=>" (paid at Level "+r.lp+")");
+    if (!n) t = "";
+    else t += "\nPlease let me know if you need anything else. Thanks a lot for your help!";
+    return { testo:t, avvisi, conta:[verifica.length, ritardo.length, sbagliati.length] };
+  }
+  function apriMsgXC() { setMsgXC(costruisciMsgXC()); setCopiatoXC(false); }
+  async function copiaMsgXC() {
+    const t = msgXC.testo;
+    try { await navigator.clipboard.writeText(t); }
+    catch(e) { const ta=document.createElement("textarea"); ta.value=t; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); document.body.removeChild(ta); }
+    setCopiatoXC(true); setTimeout(()=>setCopiatoXC(false),2500);
+  }
+
   const save = (id, patch) => onSave(id, { ...rowOf(id), ...patch });
 
   const stat = (l,v,c,sub) => <div style={{...card,padding:"14px 18px",minWidth:150,flex:"1 1 150px"}}><div style={{fontSize:10.5,fontWeight:700,color:"var(--muted)",textTransform:"uppercase",letterSpacing:.8}}>{l}</div><div style={{fontSize:24,fontWeight:900,color:c||"var(--text)",marginTop:2}}>{v}</div>{sub && <div style={{fontSize:11,color:"var(--muted)",marginTop:1}}>{sub}</div>}</div>;
@@ -403,8 +448,33 @@ export default function XCView({ auth, allProfiles, downline, clienti, rows, onS
         <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
           <button onClick={scaricaPdf} style={{padding:"10px 16px",borderRadius:11,border:"none",cursor:"pointer",fontFamily:"inherit",fontWeight:700,fontSize:13,color:"#fff",background:"linear-gradient(135deg,var(--a1),var(--a2))"}}>{"📄 Report PDF"}</button>
           <button onClick={copiaEmail} style={{padding:"10px 16px",borderRadius:11,border:"1px solid var(--border2)",cursor:"pointer",fontFamily:"inherit",fontWeight:700,fontSize:13,color:"var(--text)",background:"var(--bg2)"}}>{copiato?"✓ Copiato":"📋 Copia per email"}</button>
+          <button onClick={apriMsgXC} style={{padding:"10px 16px",borderRadius:11,border:"1.5px solid var(--a2)",cursor:"pointer",fontFamily:"inherit",fontWeight:800,fontSize:13,color:"var(--a2)",background:"var(--bg2)"}}>{"💬 Messaggio per XC"}</button>
         </div>
       </div>
+      {msgXC && (
+        <div style={{...card,padding:"14px 16px",margin:"10px 0 16px",borderColor:"var(--a2)"}}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap",marginBottom:8}}>
+            <b style={{fontSize:14,color:"var(--text)"}}>{"💬 Messaggio per il support XConnectly"}</b>
+            <button onClick={()=>setMsgXC(null)} style={{background:"none",border:"none",cursor:"pointer",color:"var(--muted)",fontSize:18,fontFamily:"inherit"}}>{"✕"}</button>
+          </div>
+          {!msgXC.testo ? (
+            <div style={{fontSize:13,color:"var(--muted)"}}>{"Nessun caso da segnalare: non ci sono depositi eToro da verificare, in ritardo o pagati a livello sbagliato."}</div>
+          ) : (<>
+            <div style={{fontSize:12.5,color:"var(--muted)",marginBottom:8}}>{msgXC.conta[0]+" da verificare · "+msgXC.conta[1]+" in ritardo · "+msgXC.conta[2]+" pagati a livello diverso. Puoi modificare il testo prima di copiarlo."}</div>
+            {msgXC.avvisi.length>0 && (
+              <div style={{fontSize:12.5,color:"#b45309",background:"#f59e0b1a",border:"1px solid #f59e0b66",borderRadius:10,padding:"8px 12px",marginBottom:8,lineHeight:1.5}}>
+                <b>{"⚠️ Da completare prima di mandare:"}</b>
+                {msgXC.avvisi.map((a,i)=><div key={i}>{"• "+a}</div>)}
+              </div>
+            )}
+            <textarea value={msgXC.testo} onChange={e=>setMsgXC({...msgXC,testo:e.target.value})} rows={Math.min(24,msgXC.testo.split("\n").length+1)}
+              style={{width:"100%",boxSizing:"border-box",padding:"10px 12px",borderRadius:10,border:"1px solid var(--border2)",background:"var(--bg2)",color:"var(--text)",fontFamily:"inherit",fontSize:13,lineHeight:1.5,resize:"vertical"}} />
+            <div style={{marginTop:8,display:"flex",gap:8}}>
+              <button onClick={copiaMsgXC} style={{padding:"10px 18px",borderRadius:11,border:"none",cursor:"pointer",fontFamily:"inherit",fontWeight:800,fontSize:13,color:"#fff",background:"linear-gradient(135deg,var(--a1),var(--a2))"}}>{copiatoXC?"✓ Copiato":"📋 Copia messaggio"}</button>
+            </div>
+          </>)}
+        </div>
+      )}
       <div style={{...card,padding:"12px 16px",margin:"10px 0 16px",fontSize:13,color:"var(--text)",lineHeight:1.55}}>
         <b>Come si usa:</b> per ogni persona premi i bottoni che valgono.<br/>
         <b>Affiliate</b> = guadagna anche lui con XConnectly · <b>eToro</b> = ha depositato su eToro · <b>Broker</b> = ha depositato su un broker · <b>Spillover</b> = non l'ho iscritto io.<br/>
