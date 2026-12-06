@@ -370,22 +370,15 @@ export default function XCView({ auth, allProfiles, downline, clienti, rows, onS
     h += "<div class='note'>Livello calcolato contando solo gli affiliate tra te e il cliente, lungo la linea di chi ha iscritto chi. "+(R.senzaLivello?R.senzaLivello+" pagamenti senza livello indicato. ":"")+(R.nSpill?R.nSpill+" depositi eToro esclusi perché spillover. ":"")+(R.nBroker?R.nBroker+" depositi broker non inclusi (pagano sul volume).":"")+"</div></body></html>";
     return h;
   }
-  const [copiato, setCopiato] = useState(false);
   function scaricaPdf() {
     const w = window.open("", "_blank");
     if (!w) { window.alert("Il browser ha bloccato la finestra: consenti i popup per questo sito e riprova."); return; }
     w.document.open(); w.document.write(htmlReport(costruisciReport())); w.document.close();
     setTimeout(()=>{ try { w.focus(); w.print(); } catch(e){} }, 400);
   }
-  async function copiaEmail() {
-    const t = testoReport(costruisciReport());
-    try { await navigator.clipboard.writeText(t); }
-    catch(e) { const ta=document.createElement("textarea"); ta.value=t; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); document.body.removeChild(ta); }
-    setCopiato(true); setTimeout(()=>setCopiato(false),2500);
-  }
 
   // ---------- MESSAGGIO PER IL SUPPORT XC (inglese, senza importi, solo email/data/livello) ----------
-  const [msgXC, setMsgXC] = useState(null);      // null = chiuso, altrimenti { testo, avvisi }
+  const [avvisoXC, setAvvisoXC] = useState(null); // null = niente da dire, altrimenti { avvisi, vuoto }
   const [copiatoXC, setCopiatoXC] = useState(false);
   function costruisciMsgXC() {
     const MESI = ["January","February","March","April","May","June","July","August","September","October","November","December"];
@@ -421,11 +414,12 @@ export default function XCView({ auth, allProfiles, downline, clienti, rows, onS
     else t += "\nPlease let me know if you need anything else. Thanks a lot for your help!";
     return { testo:t, avvisi, conta:[verifica.length, ritardo.length, sbagliati.length] };
   }
-  function apriMsgXC() { setMsgXC(costruisciMsgXC()); setCopiatoXC(false); }
   async function copiaMsgXC() {
-    const t = msgXC.testo;
-    try { await navigator.clipboard.writeText(t); }
-    catch(e) { const ta=document.createElement("textarea"); ta.value=t; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); document.body.removeChild(ta); }
+    const M = costruisciMsgXC();
+    if (!M.testo) { setAvvisoXC({ vuoto:true, avvisi:[] }); return; }
+    try { await navigator.clipboard.writeText(M.testo); }
+    catch(e) { const ta=document.createElement("textarea"); ta.value=M.testo; document.body.appendChild(ta); ta.select(); document.execCommand("copy"); document.body.removeChild(ta); }
+    setAvvisoXC(M.avvisi.length ? { vuoto:false, avvisi:M.avvisi } : null);
     setCopiatoXC(true); setTimeout(()=>setCopiatoXC(false),2500);
   }
 
@@ -447,32 +441,17 @@ export default function XCView({ auth, allProfiles, downline, clienti, rows, onS
         <h1 style={{fontWeight:900,fontSize:26,color:"var(--text)",letterSpacing:-.8}}>XC</h1>
         <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
           <button onClick={scaricaPdf} style={{padding:"10px 16px",borderRadius:11,border:"none",cursor:"pointer",fontFamily:"inherit",fontWeight:700,fontSize:13,color:"#fff",background:"linear-gradient(135deg,var(--a1),var(--a2))"}}>{"📄 Report PDF"}</button>
-          <button onClick={copiaEmail} style={{padding:"10px 16px",borderRadius:11,border:"1px solid var(--border2)",cursor:"pointer",fontFamily:"inherit",fontWeight:700,fontSize:13,color:"var(--text)",background:"var(--bg2)"}}>{copiato?"✓ Copiato":"📋 Copia per email"}</button>
-          <button onClick={apriMsgXC} style={{padding:"10px 16px",borderRadius:11,border:"1.5px solid var(--a2)",cursor:"pointer",fontFamily:"inherit",fontWeight:800,fontSize:13,color:"var(--a2)",background:"var(--bg2)"}}>{"💬 Messaggio per XC"}</button>
+          <button onClick={copiaMsgXC} style={{padding:"10px 16px",borderRadius:11,border:"1.5px solid var(--a2)",cursor:"pointer",fontFamily:"inherit",fontWeight:800,fontSize:13,color:"var(--a2)",background:"var(--bg2)"}}>{copiatoXC?"✓ Copiato":"💬 Copia messaggio per XC"}</button>
         </div>
       </div>
-      {msgXC && (
-        <div style={{...card,padding:"14px 16px",margin:"10px 0 16px",borderColor:"var(--a2)"}}>
-          <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:10,flexWrap:"wrap",marginBottom:8}}>
-            <b style={{fontSize:14,color:"var(--text)"}}>{"💬 Messaggio per il support XConnectly"}</b>
-            <button onClick={()=>setMsgXC(null)} style={{background:"none",border:"none",cursor:"pointer",color:"var(--muted)",fontSize:18,fontFamily:"inherit"}}>{"✕"}</button>
+      {avvisoXC && (
+        <div style={{fontSize:12.5,color:"#b45309",background:"#f59e0b1a",border:"1px solid #f59e0b66",borderRadius:10,padding:"8px 12px",margin:"10px 0 0",lineHeight:1.5,display:"flex",justifyContent:"space-between",gap:10}}>
+          <div>
+            {avvisoXC.vuoto
+              ? <b>{"Nessun caso da segnalare: non ci sono depositi eToro da verificare, in ritardo o pagati a livello sbagliato."}</b>
+              : <><b>{"✓ Messaggio copiato, ma prima di mandarlo completa questi dati (nel testo compaiono come [MISSING]):"}</b>{avvisoXC.avvisi.map((x,i)=><div key={i}>{"• "+x}</div>)}</>}
           </div>
-          {!msgXC.testo ? (
-            <div style={{fontSize:13,color:"var(--muted)"}}>{"Nessun caso da segnalare: non ci sono depositi eToro da verificare, in ritardo o pagati a livello sbagliato."}</div>
-          ) : (<>
-            <div style={{fontSize:12.5,color:"var(--muted)",marginBottom:8}}>{msgXC.conta[0]+" da verificare · "+msgXC.conta[1]+" in ritardo · "+msgXC.conta[2]+" pagati a livello diverso. Puoi modificare il testo prima di copiarlo."}</div>
-            {msgXC.avvisi.length>0 && (
-              <div style={{fontSize:12.5,color:"#b45309",background:"#f59e0b1a",border:"1px solid #f59e0b66",borderRadius:10,padding:"8px 12px",marginBottom:8,lineHeight:1.5}}>
-                <b>{"⚠️ Da completare prima di mandare:"}</b>
-                {msgXC.avvisi.map((a,i)=><div key={i}>{"• "+a}</div>)}
-              </div>
-            )}
-            <textarea value={msgXC.testo} onChange={e=>setMsgXC({...msgXC,testo:e.target.value})} rows={Math.min(24,msgXC.testo.split("\n").length+1)}
-              style={{width:"100%",boxSizing:"border-box",padding:"10px 12px",borderRadius:10,border:"1px solid var(--border2)",background:"var(--bg2)",color:"var(--text)",fontFamily:"inherit",fontSize:13,lineHeight:1.5,resize:"vertical"}} />
-            <div style={{marginTop:8,display:"flex",gap:8}}>
-              <button onClick={copiaMsgXC} style={{padding:"10px 18px",borderRadius:11,border:"none",cursor:"pointer",fontFamily:"inherit",fontWeight:800,fontSize:13,color:"#fff",background:"linear-gradient(135deg,var(--a1),var(--a2))"}}>{copiatoXC?"✓ Copiato":"📋 Copia messaggio"}</button>
-            </div>
-          </>)}
+          <button onClick={()=>setAvvisoXC(null)} style={{background:"none",border:"none",cursor:"pointer",color:"#b45309",fontSize:16,fontFamily:"inherit",alignSelf:"flex-start"}}>{"✕"}</button>
         </div>
       )}
       <div style={{...card,padding:"12px 16px",margin:"10px 0 16px",fontSize:13,color:"var(--text)",lineHeight:1.55}}>
